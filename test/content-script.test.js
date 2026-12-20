@@ -173,3 +173,85 @@ test('a worker error surfaces as a message the user can read', async () => {
     /rejected the API key/
   );
 });
+
+test('a cancelled instructions dialog sends nothing to the provider', async () => {
+  const context = createIsolatedWorld();
+
+  for (const file of contentScript.js) {
+    const source = fs.readFileSync(path.join(ROOT, file), 'utf8');
+    vm.runInContext(source, context, { filename: file });
+  }
+
+  await new Promise((resolve) => setImmediate(resolve)); // let init() finish loading settings
+  const assistant = context.whatsappAI;
+  assistant.settings.apiKeys = { gemini: 'AIzaTest' };
+  assistant.showNotification = () => {};
+  assistant.collectContext = async () => [{ timestamp: '1:00 PM, 1/1/2026', sender: 'Alice', text: 'hi' }];
+  const generations = () => context.chrome.runtime.sent.filter((m) => m.action === 'generateResponse').length;
+
+  assistant.showInstructionsDialog = async () => null;
+  await assistant.generateResponse();
+  assert.equal(generations(), 0);
+
+  // An empty instruction is still a request to generate.
+  assistant.showInstructionsDialog = async () => '';
+  assistant.displayAIResponse = () => {};
+  await assistant.generateResponse();
+  assert.equal(generations(), 1);
+});
+
+/** Loads the scripts and fakes a chat that reveals older messages on each scroll up. */
+async function fakeChat(ages) {
+  const context = createIsolatedWorld();
+  for (const file of contentScript.js) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, file), 'utf8'), context, { filename: file });
+  }
+  await new Promise((resolve) => setImmediate(resolve));
+
+  const assistant = context.whatsappAI;
+  const stamp = (daysAgo) => {
+    const d = new Date(Date.now() - daysAgo * 86400000);
+    return `12:00, ${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+  };
+  // ages[0] is the newest message; two are on screen, one more per scroll.
+  let visible = 2;
+  let top = 1000;
+  const scroller = {
+    clientHeight: 100,
+    scrollHeight: 1000,
+    get scrollTop() { return top; },
+    set scrollTop(value) { if (value < top) visible += 1; top = value; }
+  };
+  const chat = { title: 'Alice' };
+  assistant.getCurrentChatId = () => chat.title;
+  assistant.getScroller = () => scroller;
+  assistant.sleep = async () => {};
+  assistant.scanVisibleMessages = () => ages.slice(0, visible)
+    .map((age, i) => ({ timestamp: stamp(age), sender: chat.title, text: `${chat.title} ${i}`, domOrder: -i }));
+
+  return { assistant, chat };
+}
+
+test('context scrolls up until the requested number of messages is loaded', async () => {
+  const { assistant } = await fakeChat([0, 0, 0, 0, 0, 0, 0, 0]);
+  assistant.settings.contextCount = 5;
+
+  assert.equal((await assistant.collectContext()).length, 5);
+});
+
+test('context can be everything from yesterday and today', async () => {
+  const { assistant } = await fakeChat([0, 0, 0, 1, 1, 3, 4, 5]);
+  assistant.settings.contextMode = 'days';
+
+  assert.equal((await assistant.collectContext()).length, 5);
+});
+
+test('messages of a previously open chat never reach the next one', async () => {
+  const { assistant, chat } = await fakeChat([0, 0]);
+  await assistant.collectContext();
+
+  chat.title = 'Bob';
+  for (const messages of [await assistant.extractMessages(), await assistant.collectContext()]) {
+    assert.deepEqual([...new Set(messages.map((m) => m.sender))], ['Bob']);
+  }
+});

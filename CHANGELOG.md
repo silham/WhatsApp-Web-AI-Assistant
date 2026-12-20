@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Context setting: the last N messages (default 50) or everything from yesterday
+  and today; the chat scrolls up by itself until it is loaded.
+- Interface language setting: English or Polish (defaults to the browser language).
+
+### Changed
+
+- One WhatsApp-green palette for buttons and links.
+
+### Fixed
+
+- Messages from one chat could be sent to the provider while replying in
+  another. The cache now belongs to the open chat and is no longer stored.
+- Missing padding in the instructions dialog on WhatsApp Web.
+- Cancelling the instructions dialog (button, Escape, backdrop) no longer sends
+  the conversation to the provider.
+
+### Security
+
+- AI replies and model names are inserted as text, never parsed as HTML.
+
 ## [1.3.0] - 2026-09-01
 
 ### Added

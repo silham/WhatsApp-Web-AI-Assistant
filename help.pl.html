@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <title>Asystent AI WhatsApp - pomoc</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      max-width: 800px;
+      margin: 0 auto;
+      padding: 40px 20px;
+      line-height: 1.6;
+      color: #333;
+    }
+    
+    .header {
+      text-align: center;
+      margin-bottom: 40px;
+      padding-bottom: 20px;
+      border-bottom: 2px solid #e9ecef;
+    }
+    
+    .logo {
+      width: 64px;
+      height: 64px;
+      background: linear-gradient(135deg, #008069, #006e5a);
+      border-radius: 50%;
+      margin: 0 auto 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: white;
+      font-size: 32px;
+    }
+    
+    h1 {
+      margin: 0 0 8px 0;
+      font-size: 28px;
+      color: #333;
+    }
+    
+    .subtitle {
+      color: #666;
+      font-size: 16px;
+    }
+    
+    h2 {
+      color: #008069;
+      margin-top: 30px;
+      margin-bottom: 15px;
+      font-size: 20px;
+    }
+    
+    h3 {
+      color: #333;
+      margin-top: 25px;
+      margin-bottom: 10px;
+      font-size: 16px;
+    }
+    
+    .step {
+      background: #f8f9fa;
+      padding: 20px;
+      border-radius: 8px;
+      margin: 15px 0;
+      border-left: 4px solid #008069;
+    }
+    
+    .step-number {
+      background: #008069;
+      color: white;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: bold;
+      font-size: 14px;
+      margin-right: 10px;
+    }
+    
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 20px;
+      margin: 20px 0;
+    }
+    
+    .feature-card {
+      background: white;
+      border: 1px solid #e9ecef;
+      border-radius: 8px;
+      padding: 20px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    
+    .feature-icon {
+      font-size: 24px;
+      margin-bottom: 10px;
+    }
+    
+    .code-block {
+      background: #f8f9fa;
+      border: 1px solid #e9ecef;
+      border-radius: 4px;
+      padding: 15px;
+      font-family: 'Monaco', 'Consolas', monospace;
+      font-size: 14px;
+      margin: 10px 0;
+      overflow-x: auto;
+    }
+    
+    .warning {
+      background: #fff3cd;
+      border: 1px solid #ffeaa7;
+      border-radius: 4px;
+      padding: 15px;
+      margin: 15px 0;
+    }
+    
+    .warning-icon {
+      color: #856404;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+<div class="header"><div class="logo">🤖</div><h1>Asystent AI WhatsApp</h1><div class="subtitle">Instrukcja</div></div>
+<h2>🚀 Na start</h2>
+<div class="step"><span class="step-number">1</span> <strong>Instalacja:</strong> w chrome://extensions włącz tryb dewelopera, kliknij „Load unpacked” i wskaż katalog rozszerzenia.</div>
+<div class="step"><span class="step-number">2</span> <strong>Klucz API:</strong> wybierz <a href="#providers">dostawcę</a> i utwórz klucz. Lokalna Ollama nie wymaga klucza.</div>
+<div class="step"><span class="step-number">3</span> <strong>WhatsApp Web:</strong> otwórz <a href="https://web.whatsapp.com" target="_blank">web.whatsapp.com</a> i zeskanuj kod QR.</div>
+<div class="step"><span class="step-number">4</span> <strong>Ustawienia:</strong> kliknij pływający przycisk AI → Ustawienia, wybierz dostawcę i wklej klucz.</div>
+
+<h2>📖 Użycie</h2>
+<h3>Propozycja odpowiedzi</h3>
+<ol>
+  <li>Otwórz rozmowę i kliknij pływający przycisk AI.</li>
+  <li>Wybierz „Zaproponuj odpowiedź”. Możesz dodać wskazówki albo pominąć.</li>
+  <li>Skopiuj propozycję albo wstaw ją do czatu. Nic nie wysyła się samo.</li>
+</ol>
+<p>Przed generowaniem czat sam przewija się w górę, aż wczyta ostatnie 50 wiadomości (liczbę zmienisz w Ustawieniach) albo wszystko z wczoraj i dzisiaj.</p>
+<h3>Eksport rozmowy</h3>
+<p>„Eksportuj rozmowę” pobiera wiadomości z pamięci jako plik tekstowy. „Wczytaj całą historię” przewija czat i zbiera starsze wiadomości.</p>
+<h2 id="providers">🔌 Dostawcy</h2>
+<p>Klucze są pamiętane osobno dla każdego dostawcy.</p>
+<ul>
+  <li><a href="https://aistudio.google.com/app/apikey" target="_blank">Google Gemini</a></li>
+  <li><a href="https://console.anthropic.com/settings/keys" target="_blank">Anthropic Claude</a></li>
+  <li><a href="https://platform.openai.com/api-keys" target="_blank">OpenAI</a></li>
+  <li><a href="https://openrouter.ai/keys" target="_blank">OpenRouter</a></li>
+  <li><a href="https://console.groq.com/keys" target="_blank">Groq</a></li>
+  <li><a href="https://platform.deepseek.com/api_keys" target="_blank">DeepSeek</a></li>
+  <li><a href="https://console.mistral.ai/api-keys" target="_blank">Mistral AI</a></li>
+  <li><a href="https://console.x.ai/" target="_blank">xAI Grok</a></li>
+  <li>Ollama: model na własnym komputerze</li>
+  <li>Własny: dowolny adres z <code>/chat/completions</code></li>
+</ul>
+<h3>Własne i lokalne adresy</h3>
+<p>Dostęp do nich przyznajesz w okienku rozszerzenia przyciskiem „Przyznaj dostęp”. Ollamę uruchom z <code>OLLAMA_ORIGINS=*</code>.</p>
+<h2>🐛 Problemy</h2>
+<ul>
+  <li>Nic się nie pojawia: odśwież WhatsApp Web i sprawdź, czy rozszerzenie jest włączone.</li>
+  <li>Brak odpowiedzi: użyj „Sprawdź połączenie”, sprawdź klucz, dostawcę i limity.</li>
+  <li>Błąd 404: zwykle zła nazwa modelu. Wyczyść pole, aby użyć domyślnego.</li>
+  <li>Brakuje wiadomości: przewiń czat w górę albo wczytaj całą historię.</li>
+</ul>
+<h2>🔒 Prywatność</h2>
+<ul>
+  <li>Klucze API są w pamięci synchronizowanej Chrome.</li>
+  <li>Rozmowa trafia do wybranego dostawcy tylko, gdy poprosisz o odpowiedź.</li>
+  <li>Wczytane wiadomości nie są zapisywane na dysku.</li>
+</ul>
+</body>
+</html>

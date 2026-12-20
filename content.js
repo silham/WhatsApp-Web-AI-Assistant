@@ -4,6 +4,7 @@ if (window.whatsappAILoaded) {
   console.log('WhatsApp AI already loaded');
 } else {
   window.whatsappAILoaded = true;
+const { t } = I18n;
 
 class WhatsAppAI {
   constructor() {
@@ -23,8 +24,7 @@ class WhatsAppAI {
     // per-provider layout so the old key is only read once.
     if (this.settings.migrated) await AISettings.save(this.settings);
 
-    // Initialize chat tracking
-    this.initializeChatTracking();
+    await this.removeStoredCaches();
     
     // Wait for WhatsApp to load
     this.waitForWhatsApp();
@@ -39,91 +39,32 @@ class WhatsAppAI {
     return this.settings.systemInstructions;
   }
 
-  initializeChatTracking() {
-    // Get current chat identifier
-    this.chatId = this.getCurrentChatId();
-    
-    // Load cached messages for this chat
-    this.loadCachedMessages();
-    
-    // Set up scroll monitoring
-    this.setupScrollMonitoring();
-  }
-
+  /** Name of the open conversation, or null when none is open. */
   getCurrentChatId() {
-    // Try to get a unique identifier for the current chat
-    const chatTitle = document.querySelector('[data-testid="conversation-info-header-chat-title"]') ||
-                     document.querySelector('header span[title]') ||
-                     document.querySelector('header span[dir="auto"]');
-    
-    if (chatTitle) {
-      return chatTitle.textContent?.trim() || 'unknown-chat';
+    const title = document.querySelector('[data-testid="conversation-info-header-chat-title"]') ||
+                  document.querySelector('#main header span[dir="auto"]');
+    return title?.textContent?.trim() || null;
+  }
+
+  /** The cache belongs to one conversation: drop it as soon as another is open. */
+  syncChat() {
+    const chatId = this.getCurrentChatId();
+    if (chatId !== this.chatId) {
+      this.messageCache.clear();
+      this.chatId = chatId;
+      this.updateCacheIndicator();
     }
-    
-    // Fallback: use URL or timestamp
-    return window.location.href.split('/').pop() || 'chat-' + Date.now();
+    return chatId;
   }
 
-  async loadCachedMessages() {
-    try {
-      const cacheKey = `whatsapp_messages_${this.chatId}`;
-      const result = await chrome.storage.local.get([cacheKey]);
-      
-      if (result[cacheKey]) {
-        const cachedData = JSON.parse(result[cacheKey]);
-        this.messageCache = new Map(cachedData);
-        console.log(`Loaded ${this.messageCache.size} cached messages for chat: ${this.chatId}`);
-        
-        // Update the UI indicator after loading
-        setTimeout(() => {
-          this.updateCacheIndicator();
-        }, 1000);
-      }
-    } catch (error) {
-      console.error('Error loading cached messages:', error);
-    }
-  }
-
-  async saveCachedMessages() {
-    try {
-      const cacheKey = `whatsapp_messages_${this.chatId}`;
-      const dataToStore = Array.from(this.messageCache.entries());
-      
-      await chrome.storage.local.set({
-        [cacheKey]: JSON.stringify(dataToStore)
-      });
-      
-      console.log(`Saved ${this.messageCache.size} messages to cache`);
-    } catch (error) {
-      console.error('Error saving cached messages:', error);
-    }
-  }
-
-  setupScrollMonitoring() {
-    const chatContainer = this.getChatContainer();
-    if (!chatContainer) return;
-
-    // Monitor scroll events to refresh message cache
-    chatContainer.addEventListener('scroll', this.debounce(() => {
-      this.refreshMessageCache();
-    }, 500));
-
-    // Initial message scan
-    setTimeout(() => {
-      this.refreshMessageCache();
-    }, 2000);
-  }
-
-  debounce(func, wait) {
-    let timeout;
-    return function executedFunction(...args) {
-      const later = () => {
-        clearTimeout(timeout);
-        func(...args);
-      };
-      clearTimeout(timeout);
-      timeout = setTimeout(later, wait);
-    };
+  /**
+   * Versions up to 1.3.0 persisted message caches that could mix several
+   * conversations (and were never encrypted). Remove them.
+   */
+  async removeStoredCaches() {
+    const stored = await chrome.storage.local.get(null);
+    const keys = Object.keys(stored).filter((key) => key.startsWith('whatsapp_messages_'));
+    if (keys.length) await chrome.storage.local.remove(keys);
   }
 
   waitForWhatsApp() {
@@ -167,23 +108,23 @@ class WhatsAppAI {
       
       // Create floating action button with cache status
       const cacheSize = this.messageCache.size;
-      const cacheStatus = cacheSize > 0 ? ` (${cacheSize} cached)` : '';
+      const cacheStatus = cacheSize > 0 ? t(' ({n} cached)', { n: cacheSize }) : '';
       
       const fab = document.createElement('div');
       fab.id = 'whatsapp-ai-fab';
       fab.innerHTML = `
-        <div class="ai-fab-button" title="AI Assistant${cacheStatus}">
+        <div class="ai-fab-button" title="${t('AI Assistant')}${cacheStatus}">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="white">
             <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>
           </svg>
           ${cacheSize > 0 ? `<div class="cache-indicator">${cacheSize}</div>` : ''}
         </div>
         <div class="ai-menu" id="ai-menu" style="display: none;">
-          <button id="export-conversation">📤 Export Conversation</button>
-          <button id="generate-response">🤖 Generate AI Response</button>
-          <button id="load-full-history">📜 Load Full History</button>
-          <button id="clear-cache">🗑️ Clear Cache</button>
-          <button id="settings">⚙️ Settings</button>
+          <button id="export-conversation">${t('📤 Export Conversation')}</button>
+          <button id="generate-response">${t('🤖 Generate AI Response')}</button>
+          <button id="load-full-history">${t('📜 Load Full History')}</button>
+          <button id="clear-cache">${t('🗑️ Clear Cache')}</button>
+          <button id="settings">${t('⚙️ Settings')}</button>
         </div>
       `;    document.body.appendChild(fab);
 
@@ -204,7 +145,7 @@ class WhatsAppAI {
       if (settingsBtn) settingsBtn.addEventListener('click', this.openSettings.bind(this));
       
       console.log('WhatsApp AI: UI setup complete');
-      this.showNotification('WhatsApp AI Assistant activated!', 'success');
+      this.showNotification(t('WhatsApp AI Assistant activated!'), 'success');
     } catch (error) {
       console.error('WhatsApp AI: Error setting up event listeners:', error);
     }
@@ -248,31 +189,79 @@ class WhatsAppAI {
     );
   }
 
-  async extractMessages(forExport = false) {
-    // First, refresh cache with currently visible messages
+  /** Everything collected from the open chat, oldest first. Used by export. */
+  async extractMessages() {
     this.refreshMessageCache();
-    
-    // Convert cached messages to array and sort by timestamp
-    const allCachedMessages = Array.from(this.messageCache.values());
-    
-    if (allCachedMessages.length === 0) {
-      console.log('No cached messages found, scanning current view...');
-      const currentMessages = this.scanVisibleMessages();
-      return currentMessages;
+    return this.sortMessagesChronologically(Array.from(this.messageCache.values()));
+  }
+
+  /**
+   * The part of the open chat to send to the model, scrolling up until it is
+   * loaded: the last N messages, or everything from yesterday and today.
+   */
+  async collectContext() {
+    // Always read afresh: nothing collected earlier may reach the provider.
+    this.messageCache.clear();
+
+    const { contextMode, contextCount } = this.settings;
+    const since = new Date();
+    since.setHours(0, 0, 0, 0);
+    since.setDate(since.getDate() - 1);
+
+    const recent = () => {
+      const all = this.sortMessagesChronologically(Array.from(this.messageCache.values()));
+      const order = WhatsAppTimestamps.detectDateOrder(all);
+      return all.filter((m) => this.parseTimestamp(m.timestamp, order) >= since.getTime());
+    };
+
+    const byDays = contextMode === 'days';
+    await this.scrollBack(() => (byDays
+      ? recent().length < this.messageCache.size // reached an older message
+      : this.messageCache.size >= contextCount));
+
+    return byDays
+      ? recent()
+      : this.sortMessagesChronologically(Array.from(this.messageCache.values())).slice(-contextCount);
+  }
+
+  /** The element that actually scrolls: the nearest scrollable parent of a message. */
+  getScroller() {
+    let node = document.querySelector('#main [data-pre-plain-text]')?.parentElement;
+    while (node && !(node.scrollHeight > node.clientHeight &&
+        /auto|scroll/.test(getComputedStyle(node).overflowY))) {
+      node = node.parentElement;
     }
-    
-    // Sort messages chronologically (oldest first)
-    const sortedMessages = this.sortMessagesChronologically(allCachedMessages);
-    
-    // For export, return ALL messages. For AI processing, return recent 50
-    if (forExport) {
-      console.log(`Exporting all ${sortedMessages.length} cached messages`);
-      return sortedMessages;
-    } else {
-      const recentMessages = sortedMessages.slice(-50);
-      console.log(`Using ${recentMessages.length} messages from cache for AI (total cached: ${allCachedMessages.length})`);
-      return recentMessages;
+    return node || null;
+  }
+
+  /** Scrolls up, collecting messages, until isEnough() or the chat has no more. */
+  async scrollBack(isEnough) {
+    const chatId = this.syncChat();
+    if (!chatId) return;
+
+    const scroller = this.getScroller();
+    if (scroller) {
+      scroller.scrollTop = scroller.scrollHeight;
+      await this.sleep(300);
     }
+    this.refreshMessageCache();
+
+    // ponytail: at most 300 screens, and three tries at the top for a slow phone sync
+    let idle = 0;
+    for (let step = 0; scroller && step < 300 && idle < 3 && !isEnough(); step++) {
+      const before = this.messageCache.size;
+      scroller.scrollTop = Math.max(0, scroller.scrollTop - scroller.clientHeight);
+      await this.sleep(800);
+
+      if (this.getCurrentChatId() !== chatId) {
+        throw new Error(t('The chat changed while messages were loading'));
+      }
+
+      this.refreshMessageCache();
+      idle = this.messageCache.size === before && scroller.scrollTop === 0 ? idle + 1 : 0;
+    }
+
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
   }
 
   sortMessagesChronologically(messages) {
@@ -288,7 +277,7 @@ class WhatsAppAI {
     const messages = [];
     
     // Find all elements with data-pre-plain-text (this is the most reliable identifier)
-    const messageElements = document.querySelectorAll('[data-pre-plain-text]');
+    const messageElements = document.querySelectorAll('#main [data-pre-plain-text]');
     
     messageElements.forEach((element, index) => {
       try {
@@ -411,16 +400,17 @@ class WhatsAppAI {
         indicator.textContent = cacheSize;
         fab.appendChild(indicator);
       }
-      fab.title = `AI Assistant (${cacheSize} cached messages)`;
+      fab.title = t('AI Assistant ({n} cached messages)', { n: cacheSize });
     } else {
       if (existingIndicator) {
         existingIndicator.remove();
       }
-      fab.title = 'AI Assistant';
+      fab.title = t('AI Assistant');
     }
   }
 
   refreshMessageCache() {
+    if (!this.syncChat()) return;
     const visibleMessages = this.scanVisibleMessages();
     let newMessagesCount = 0;
 
@@ -438,117 +428,8 @@ class WhatsAppAI {
 
     if (newMessagesCount > 0) {
       console.log(`Added ${newMessagesCount} new messages to cache. Total: ${this.messageCache.size}`);
-      this.saveCachedMessages();
       this.updateCacheIndicator(); // Update the UI indicator
     }
-  }
-
-  async loadAllMessages() {
-    const chatContainer = this.getChatContainer();
-    if (!chatContainer) {
-      console.log('Chat container not found for scrolling');
-      return;
-    }
-
-    let scrollAttempts = 0;
-    const maxScrollAttempts = 50; // Increased max attempts
-    let previousCacheSize = this.messageCache.size;
-    let consecutiveNoChangeAttempts = 0;
-    const maxNoChangeAttempts = 3;
-    
-    console.log('Starting comprehensive message loading...');
-    this.showNotification('Loading full conversation history...', 'info');
-
-    // Start from current position and work our way up
-    const initialScrollTop = chatContainer.scrollTop;
-    let currentScrollPosition = initialScrollTop;
-    
-    while (scrollAttempts < maxScrollAttempts && consecutiveNoChangeAttempts < maxNoChangeAttempts) {
-      scrollAttempts++;
-      
-      // Calculate how much to scroll up (gradually increase step size)
-      const scrollStep = Math.min(chatContainer.clientHeight * 2, 1000 + (scrollAttempts * 100));
-      currentScrollPosition = Math.max(0, currentScrollPosition - scrollStep);
-      
-      // Scroll to the calculated position
-      chatContainer.scrollTop = currentScrollPosition;
-      console.log(`Scroll attempt ${scrollAttempts}: scrolling to position ${currentScrollPosition}`);
-      
-      // Wait for messages to load with longer delay for thorough loading
-      await this.sleep(1200);
-      
-      // Additional scroll to absolute top to ensure we catch everything
-      if (currentScrollPosition === 0) {
-        chatContainer.scrollTop = 0;
-        await this.sleep(800);
-      }
-      
-      // Refresh cache with newly visible messages
-      this.refreshMessageCache();
-      
-      const currentCacheSize = this.messageCache.size;
-      const newMessagesLoaded = currentCacheSize - previousCacheSize;
-      
-      console.log(`Attempt ${scrollAttempts}: ${newMessagesLoaded} new messages, total: ${currentCacheSize}`);
-      
-      if (newMessagesLoaded > 0) {
-        consecutiveNoChangeAttempts = 0; // Reset counter when we find new messages
-        this.showNotification(`Loading... ${currentCacheSize} messages found`, 'info');
-      } else {
-        consecutiveNoChangeAttempts++;
-        console.log(`No new messages found. Consecutive no-change attempts: ${consecutiveNoChangeAttempts}`);
-      }
-      
-      previousCacheSize = currentCacheSize;
-      
-      // If we've reached the top and haven't found new messages for a while, we're done
-      if (currentScrollPosition === 0 && consecutiveNoChangeAttempts >= maxNoChangeAttempts) {
-        console.log('Reached top of conversation and no new messages found');
-        break;
-      }
-    }
-
-    // Final thorough scan at the very top
-    chatContainer.scrollTop = 0;
-    await this.sleep(1500);
-    this.refreshMessageCache();
-    
-    // Scroll back to bottom
-    chatContainer.scrollTop = chatContainer.scrollHeight;
-    await this.sleep(500);
-    
-    // Final cache refresh at bottom
-    this.refreshMessageCache();
-    
-    const finalCount = this.messageCache.size;
-    console.log(`Finished comprehensive loading. Total messages cached: ${finalCount}`);
-    this.showNotification(`Loaded ${finalCount} messages from conversation`, 'success');
-    
-    // Update the UI to show new cache count
-    this.updateCacheIndicator();
-  }
-
-  getChatContainer() {
-    // Try multiple selectors to find the chat container
-    const selectors = [
-      '[data-testid="conversation-panel"] [data-testid="msg-list"]',
-      '[data-testid="conversation-panel"] .copyable-area',
-      '#main .copyable-area',
-      '[data-testid="conversation-panel"]',
-      '#main',
-      '.two .two-3 .two-1'
-    ];
-
-    for (const selector of selectors) {
-      const container = document.querySelector(selector);
-      if (container) {
-        console.log(`Found chat container with selector: ${selector}`);
-        return container;
-      }
-    }
-
-    console.log('No chat container found');
-    return null;
   }
 
   isIncomingMessage(container) {
@@ -669,27 +550,25 @@ class WhatsAppAI {
 
   async loadFullHistory() {
     try {
-      this.showNotification('Loading full conversation history...', 'info');
-      await this.loadAllMessages();
+      this.showNotification(t('Loading full conversation history...'), 'info');
+      await this.scrollBack(() => false);
       
       const totalMessages = this.messageCache.size;
-      this.showNotification(`Loaded ${totalMessages} messages. Cache updated with full conversation history.`, 'success');
+      this.showNotification(t('Loaded {n} messages. Cache updated with full conversation history.', { n: totalMessages }), 'success');
     } catch (error) {
       console.error('Error loading full history:', error);
-      this.showNotification('Failed to load full conversation history', 'error');
+      this.showNotification(t('Failed to load full conversation history'), 'error');
     }
   }
 
   async clearMessageCache() {
     try {
       this.messageCache.clear();
-      const cacheKey = `whatsapp_messages_${this.chatId}`;
-      await chrome.storage.local.remove([cacheKey]);
       this.updateCacheIndicator(); // Update UI
-      this.showNotification('Message cache cleared', 'success');
+      this.showNotification(t('Message cache cleared'), 'success');
     } catch (error) {
       console.error('Error clearing cache:', error);
-      this.showNotification('Failed to clear cache', 'error');
+      this.showNotification(t('Failed to clear cache'), 'error');
     }
   }
 
@@ -729,10 +608,8 @@ class WhatsAppAI {
         conversation += `[${msg.timestamp}] ${msg.sender}: ${msg.text}\n`;
       });
     } else {
-      conversation += `Recent messages (showing ${Math.min(100, messageCount)} most recent):\n\n`;
-      // For AI, show most recent messages
-      const messagesToShow = messages.slice(-100);
-      messagesToShow.forEach(msg => {
+      conversation += `Recent messages (${messageCount}):\n\n`;
+      messages.forEach(msg => {
         conversation += `[${msg.timestamp}] ${msg.sender}: ${msg.text}\n`;
       });
       
@@ -749,9 +626,9 @@ class WhatsAppAI {
 
   async exportConversation() {
     try {
-      this.showNotification('Collecting conversation messages...', 'info');
+      this.showNotification(t('Collecting conversation messages...'), 'info');
       
-      const messages = await this.extractMessages(true); // Pass true for full export
+      const messages = await this.extractMessages();
       const formattedConversation = this.formatConversationForAI(messages, true); // Pass true for export format
       
       // Create downloadable file
@@ -765,10 +642,10 @@ class WhatsAppAI {
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
       
-      this.showNotification(`Conversation exported successfully! (${messages.length} messages)`, 'success');
+      this.showNotification(t('Conversation exported successfully! ({n} messages)', { n: messages.length }), 'success');
     } catch (error) {
       console.error('Export error:', error);
-      this.showNotification('Failed to export conversation', 'error');
+      this.showNotification(t('Failed to export conversation'), 'error');
     }
   }
 
@@ -780,12 +657,12 @@ class WhatsAppAI {
       modal.id = 'instructions-modal';
       modal.innerHTML = `
         <div class="ai-modal-content">
-          <h3>Instructions for Next Message</h3>
-          <p>Provide specific instructions for how the AI should respond to this conversation (optional):</p>
-          <textarea id="message-instructions" placeholder="Example: Be more formal, focus on technical details, be encouraging, etc." rows="4"></textarea>
+          <h3>${t('Instructions for Next Message')}</h3>
+          <p>${t('Provide specific instructions for how the AI should respond to this conversation (optional):')}</p>
+          <textarea id="message-instructions" placeholder="${t('Example: Be more formal, focus on technical details, be encouraging, etc.')}" rows="4"></textarea>
           <div class="ai-modal-buttons">
-            <button id="skip-instructions" class="ai-button secondary">Skip</button>
-            <button id="apply-instructions" class="ai-button primary">Apply Instructions</button>
+            <button id="cancel-instructions" class="ai-button secondary">${t('Cancel')}</button>
+            <button id="apply-instructions" class="ai-button primary">${t('Generate')}</button>
           </div>
         </div>
       `;
@@ -796,37 +673,28 @@ class WhatsAppAI {
       const textarea = modal.querySelector('#message-instructions');
       textarea.focus();
 
-      // Handle skip button
-      modal.querySelector('#skip-instructions').addEventListener('click', () => {
+      // null means cancelled: nothing may be sent to the provider.
+      const close = (result) => {
         document.body.removeChild(modal);
-        resolve(''); // Return empty string if skipped
-      });
+        resolve(result);
+      };
 
-      // Handle apply button
-      modal.querySelector('#apply-instructions').addEventListener('click', () => {
-        const instructions = textarea.value.trim();
-        document.body.removeChild(modal);
-        resolve(instructions);
-      });
+      modal.querySelector('#cancel-instructions').addEventListener('click', () => close(null));
+      modal.querySelector('#apply-instructions').addEventListener('click', () => close(textarea.value.trim()));
 
-      // Handle enter key in textarea (Ctrl+Enter to apply)
-      textarea.addEventListener('keydown', (e) => {
+      // On the modal, so Escape also works when a button has the focus.
+      modal.addEventListener('keydown', (e) => {
         if (e.ctrlKey && e.key === 'Enter') {
-          const instructions = textarea.value.trim();
-          document.body.removeChild(modal);
-          resolve(instructions);
+          close(textarea.value.trim());
         } else if (e.key === 'Escape') {
-          document.body.removeChild(modal);
-          resolve('');
+          e.stopPropagation(); // WhatsApp would close the chat too
+          close(null);
         }
       });
 
       // Handle backdrop click
       modal.addEventListener('click', (e) => {
-        if (e.target === modal) {
-          document.body.removeChild(modal);
-          resolve('');
-        }
+        if (e.target === modal) close(null);
       });
     });
   }
@@ -837,13 +705,13 @@ class WhatsAppAI {
 
     const keyCheck = LLMProviders.validateKey(config.provider, config.apiKey);
     if (!keyCheck.valid) {
-      this.showNotification(`${keyCheck.message}. Opening settings...`, 'error');
+      this.showNotification(t('{message}. Opening settings...', { message: keyCheck.message }), 'error');
       this.openSettings();
       return;
     }
 
     if (!config.baseUrl) {
-      this.showNotification(`${provider.label} needs a base URL. Opening settings...`, 'error');
+      this.showNotification(t('{provider} needs a base URL. Opening settings...', { provider: t(provider.label) }), 'error');
       this.openSettings();
       return;
     }
@@ -852,7 +720,7 @@ class WhatsAppAI {
     // permission the user grants from the extension popup.
     if (!(await this.hasHostPermission(config))) {
       this.showNotification(
-        `Chrome is blocking ${this.hostLabel(config.baseUrl)}. Open the extension popup and grant access to it.`,
+        t('Chrome is blocking {host}. Open the extension popup and grant access to it.', { host: this.hostLabel(config.baseUrl) }),
         'error'
       );
       return;
@@ -861,17 +729,18 @@ class WhatsAppAI {
     try {
       // Show instructions dialog first
       const messageInstructions = await this.showInstructionsDialog();
+      if (messageInstructions === null) return;
 
-      this.showNotification('Analyzing conversation...', 'info');
+      this.showNotification(t('Analyzing conversation...'), 'info');
 
-      const messages = await this.extractMessages();
+      const messages = await this.collectContext();
 
       if (messages.length === 0) {
-        this.showNotification('No messages found to analyze', 'warning');
+        this.showNotification(t('No messages found to analyze'), 'warning');
         return;
       }
 
-      this.showNotification(`Generating with ${provider.label}...`, 'info');
+      this.showNotification(t('Generating with {provider}...', { provider: t(provider.label) }), 'info');
 
       const conversationText = this.formatConversationForAI(messages, messageInstructions);
       console.log('Conversation to analyze:', conversationText);
@@ -880,11 +749,11 @@ class WhatsAppAI {
 
       if (response) {
         this.displayAIResponse(response);
-        this.showNotification('AI response generated successfully!', 'success');
+        this.showNotification(t('AI response generated successfully!'), 'success');
       }
     } catch (error) {
       console.error('AI generation error:', error);
-      this.showNotification(error.message || 'Failed to generate AI response', 'error');
+      this.showNotification(error.message || t('Failed to generate AI response'), 'error');
     }
   }
 
@@ -942,12 +811,14 @@ Your response:`;
         apiKey: config.apiKey,
         model: config.model,
         baseUrl: config.baseUrl,
-        systemPrompt: this.systemInstructions || AISettings.DEFAULT_SYSTEM_INSTRUCTIONS,
+        systemPrompt: !this.systemInstructions || this.systemInstructions === AISettings.DEFAULT_SYSTEM_INSTRUCTIONS
+          ? t(AISettings.DEFAULT_SYSTEM_INSTRUCTIONS)
+          : this.systemInstructions,
         userPrompt
       }
     });
 
-    if (!reply) throw new Error('The extension background worker did not respond. Try reloading the page.');
+    if (!reply) throw new Error(t('The extension background worker did not respond. Try reloading the page.'));
     if (!reply.ok) throw new Error(reply.error);
 
     return reply.text;
@@ -960,14 +831,14 @@ Your response:`;
     modal.innerHTML = `
       <div class="ai-modal-content">
         <div class="ai-modal-header">
-          <h3>AI Generated Response</h3>
+          <h3>${t('AI Generated Response')}</h3>
           <button class="ai-modal-close">&times;</button>
         </div>
         <div class="ai-modal-body">
           <textarea id="ai-response-text" readonly></textarea>
           <div class="ai-modal-actions">
-            <button id="copy-response">Copy to Clipboard</button>
-            <button id="insert-response">Insert into Chat</button>
+            <button id="copy-response">${t('Copy to Clipboard')}</button>
+            <button id="insert-response">${t('Insert into Chat')}</button>
           </div>
         </div>
       </div>
@@ -987,7 +858,7 @@ Your response:`;
     
     document.getElementById('copy-response').addEventListener('click', () => {
       navigator.clipboard.writeText(response);
-      this.showNotification('Response copied to clipboard!', 'success');
+      this.showNotification(t('Response copied to clipboard!'), 'success');
     });
     
     document.getElementById('insert-response').addEventListener('click', () => {
@@ -1004,24 +875,22 @@ Your response:`;
     if (messageInput) {
       messageInput.focus();
       
-      // Use different methods depending on the input type
+      // The reply is untrusted text (a chat message can steer the model into
+      // returning markup), so it is inserted as text, never parsed as HTML.
+      // insertText also goes through the editor's own input handling.
       if (messageInput.contentEditable === 'true') {
-        messageInput.innerHTML = response;
-        
-        // Trigger input event
-        const event = new Event('input', { bubbles: true });
-        messageInput.dispatchEvent(event);
+        if (!document.execCommand('insertText', false, response)) {
+          messageInput.textContent = response;
+          messageInput.dispatchEvent(new Event('input', { bubbles: true }));
+        }
       } else {
         messageInput.value = response;
-        
-        // Trigger change event
-        const event = new Event('change', { bubbles: true });
-        messageInput.dispatchEvent(event);
+        messageInput.dispatchEvent(new Event('change', { bubbles: true }));
       }
       
-      this.showNotification('Response inserted into chat input', 'success');
+      this.showNotification(t('Response inserted into chat input'), 'success');
     } else {
-      this.showNotification('Could not find message input field', 'error');
+      this.showNotification(t('Could not find message input field'), 'error');
     }
   }
 
@@ -1030,24 +899,32 @@ Your response:`;
     modal.id = 'ai-settings-modal';
 
     const providerOptions = LLMProviders.list()
-      .map((provider) => `<option value="${provider.id}">${provider.label}</option>`)
+      .map((provider) => `<option value="${provider.id}">${t(provider.label)}</option>`)
       .join('');
 
     modal.innerHTML = `
       <div class="ai-modal-content">
         <div class="ai-modal-header">
-          <h3>AI Assistant Settings</h3>
+          <h3>${t('AI Assistant Settings')}</h3>
           <button class="ai-modal-close">&times;</button>
         </div>
         <div class="ai-modal-body">
           <div class="setting-group">
-            <label for="ai-provider">AI Provider:</label>
+            <label for="ai-language">Language / Język:</label>
+            <select id="ai-language">
+              <option value="en">English</option>
+              <option value="pl">Polski</option>
+            </select>
+          </div>
+
+          <div class="setting-group">
+            <label for="ai-provider">${t('AI Provider:')}</label>
             <select id="ai-provider">${providerOptions}</select>
             <small id="provider-hint"></small>
           </div>
 
           <div class="setting-group">
-            <label for="ai-api-key">API Key:</label>
+            <label for="ai-api-key">${t('API Key:')}</label>
             <input type="password" id="ai-api-key" autocomplete="off">
             <small id="api-key-hint"></small>
           </div>
@@ -1057,50 +934,63 @@ Your response:`;
             <input type="text" id="ai-model" list="ai-model-options" autocomplete="off">
             <datalist id="ai-model-options"></datalist>
             <small>
-              Leave blank to use the provider's default.
-              <button type="button" id="refresh-models" class="ai-inline-btn">Load models from provider</button>
+              ${t('Leave blank to use the provider\'s default.')}
+              <button type="button" id="refresh-models" class="ai-inline-btn">${t('Load models from provider')}</button>
             </small>
           </div>
 
           <div class="setting-group" id="base-url-group">
-            <label for="ai-base-url">API Base URL:</label>
+            <label for="ai-base-url">${t('API Base URL:')}</label>
             <input type="text" id="ai-base-url" autocomplete="off">
             <small id="base-url-hint"></small>
           </div>
 
           <div class="setting-group">
-            <label for="system-instructions">System Instructions:</label>
-            <textarea id="system-instructions" placeholder="Enter custom instructions for the AI..." rows="6"></textarea>
+            <label for="context-mode">${t('Context sent to the AI:')}</label>
+            <select id="context-mode">
+              <option value="count">${t('Last messages')}</option>
+              <option value="days">${t('Everything from yesterday and today')}</option>
+            </select>
+          </div>
+
+          <div class="setting-group" id="context-count-group">
+            <label for="context-count">${t('Number of messages:')}</label>
+            <input type="number" id="context-count" min="1" max="500">
+          </div>
+
+          <div class="setting-group">
+            <label for="system-instructions">${t('System Instructions:')}</label>
+            <textarea id="system-instructions" placeholder="${t('Enter custom instructions for the AI...')}" rows="6"></textarea>
             <small>
-              <strong>Instructions for the AI:</strong> Define how the AI should behave, its personality, tone, or specific guidelines.<br>
-              <strong>Examples:</strong><br>
-              • "Always respond in a friendly and professional manner"<br>
-              • "Keep responses brief and to the point"<br>
-              • "Act as a customer support agent for my business"<br>
-              • "Respond in Spanish and be very enthusiastic"
+              ${t('<strong>Instructions for the AI:</strong> Define how the AI should behave, its personality, tone, or specific guidelines.')}<br>
+              ${t('<strong>Examples:</strong>')}<br>
+              ${t('• "Always respond in a friendly and professional manner"')}<br>
+              ${t('• "Keep responses brief and to the point"')}<br>
+              ${t('• "Act as a customer support agent for my business"')}<br>
+              ${t('• "Respond in Spanish and be very enthusiastic"')}
             </small>
           </div>
 
           <div class="setting-group">
             <details>
-              <summary style="cursor: pointer; margin-bottom: 10px; font-weight: 500;">🎯 Preset Instructions (Click to expand)</summary>
+              <summary style="cursor: pointer; margin-bottom: 10px; font-weight: 500;">${t('🎯 Preset Instructions (Click to expand)')}</summary>
               <div class="preset-buttons">
-                <button type="button" class="preset-btn" data-preset="professional">👔 Professional</button>
-                <button type="button" class="preset-btn" data-preset="friendly">😊 Friendly</button>
-                <button type="button" class="preset-btn" data-preset="brief">⚡ Brief</button>
-                <button type="button" class="preset-btn" data-preset="creative">🎨 Creative</button>
-                <button type="button" class="preset-btn" data-preset="support">🛠️ Support Agent</button>
-                <button type="button" class="preset-btn" data-preset="translator">🌐 Translator</button>
+                <button type="button" class="preset-btn" data-preset="professional">${t('👔 Professional')}</button>
+                <button type="button" class="preset-btn" data-preset="friendly">${t('😊 Friendly')}</button>
+                <button type="button" class="preset-btn" data-preset="brief">${t('⚡ Brief')}</button>
+                <button type="button" class="preset-btn" data-preset="creative">${t('🎨 Creative')}</button>
+                <button type="button" class="preset-btn" data-preset="support">${t('🛠️ Support Agent')}</button>
+                <button type="button" class="preset-btn" data-preset="translator">${t('🌐 Translator')}</button>
               </div>
             </details>
           </div>
 
           <div class="setting-group">
-            <label>Test API Connection:</label>
-            <button id="test-api" type="button" style="padding: 8px 16px; background: #17a2b8; color: white; border: none; border-radius: 4px; cursor: pointer;">Test Connection</button>
+            <label>${t('Test API Connection:')}</label>
+            <button id="test-api" type="button" style="padding: 8px 16px; background: #17a2b8; color: white; border: none; border-radius: 4px; cursor: pointer;">${t('Test Connection')}</button>
           </div>
           <div class="ai-modal-actions">
-            <button id="save-settings">Save Settings</button>
+            <button id="save-settings">${t('Save Settings')}</button>
           </div>
         </div>
       </div>
@@ -1110,12 +1000,12 @@ Your response:`;
 
     // Preset instructions
     const presets = {
-      professional: "You are a professional AI assistant. Always respond in a formal, respectful, and business-appropriate manner. Use proper grammar and avoid casual language or emojis.",
-      friendly: "You are a friendly and warm AI assistant. Use a conversational tone, be approachable, and feel free to use appropriate emojis. Make responses feel personal and caring.",
-      brief: "You are a concise AI assistant. Always keep responses short, direct, and to the point. Avoid lengthy explanations unless specifically asked. Maximum 1-2 sentences per response.",
-      creative: "You are a creative and imaginative AI assistant. Feel free to be innovative, suggest unique ideas, and use creative language. Think outside the box and offer original perspectives.",
-      support: "You are a helpful customer support agent. Be patient, understanding, and solution-focused. Always try to resolve issues and provide clear, actionable guidance. Ask clarifying questions when needed.",
-      translator: "You are a helpful translation assistant. When someone writes in a language other than English, provide the translation and respond appropriately in their language. If they write in English, respond in English."
+      professional: t('You are a professional AI assistant. Always respond in a formal, respectful, and business-appropriate manner. Use proper grammar and avoid casual language or emojis.'),
+      friendly: t('You are a friendly and warm AI assistant. Use a conversational tone, be approachable, and feel free to use appropriate emojis. Make responses feel personal and caring.'),
+      brief: t('You are a concise AI assistant. Always keep responses short, direct, and to the point. Avoid lengthy explanations unless specifically asked. Maximum 1-2 sentences per response.'),
+      creative: t('You are a creative and imaginative AI assistant. Feel free to be innovative, suggest unique ideas, and use creative language. Think outside the box and offer original perspectives.'),
+      support: t('You are a helpful customer support agent. Be patient, understanding, and solution-focused. Always try to resolve issues and provide clear, actionable guidance. Ask clarifying questions when needed.'),
+      translator: t('You are a helpful translation assistant. When someone writes in a language other than English, provide the translation and respond appropriately in their language. If they write in English, respond in English.')
     };
 
     const providerSelect = modal.querySelector('#ai-provider');
@@ -1129,6 +1019,7 @@ Your response:`;
     // Edits live in a working copy so closing the modal discards them.
     const draft = {
       provider: this.settings.provider,
+      language: this.settings.language,
       apiKeys: Object.assign({}, this.settings.apiKeys),
       models: Object.assign({}, this.settings.models),
       baseUrls: Object.assign({}, this.settings.baseUrls),
@@ -1147,9 +1038,9 @@ Your response:`;
 
       providerSelect.value = provider.id;
       apiKeyInput.value = draft.apiKeys[provider.id] || '';
-      apiKeyInput.placeholder = provider.keyPlaceholder || 'Your API key';
+      apiKeyInput.placeholder = t(provider.keyPlaceholder) || t('Your API key');
       modelInput.value = draft.models[provider.id] || '';
-      modelInput.placeholder = provider.defaultModel || 'Model name';
+      modelInput.placeholder = provider.defaultModel || t('Model name');
       baseUrlInput.value = draft.baseUrls[provider.id] || '';
       baseUrlInput.placeholder = provider.defaultBaseUrl || 'https://your-endpoint.example/v1';
 
@@ -1161,27 +1052,41 @@ Your response:`;
       baseUrlGroup.style.display = provider.allowCustomBaseUrl ? '' : 'none';
 
       const hints = [];
-      if (provider.hint) hints.push(provider.hint);
-      if (!provider.requiresKey) hints.push('This provider works without a key.');
+      if (provider.hint) hints.push(t(provider.hint));
+      if (!provider.requiresKey) hints.push(t('This provider works without a key.'));
       modal.querySelector('#provider-hint').textContent = hints.join(' ');
 
       const keyHint = modal.querySelector('#api-key-hint');
       if (provider.docsUrl) {
         keyHint.innerHTML =
-          `Create a key at <a href="${provider.docsUrl}" target="_blank" rel="noopener">${provider.docsLabel}</a>` +
-          (provider.keyPrefix ? `, it starts with "${provider.keyPrefix}".` : '.') +
-          '<br>Keys are stored in your browser profile and are only ever sent to the provider you pick.';
+          t('Create a key at {link}', { link: `<a href="${provider.docsUrl}" target="_blank" rel="noopener">${provider.docsLabel}</a>` }) +
+          (provider.keyPrefix ? t(', it starts with "{prefix}".', { prefix: provider.keyPrefix }) : '.') +
+          `<br>${t('Keys are stored in your browser profile and are only ever sent to the provider you pick.')}`;
       } else {
-        keyHint.textContent = 'Keys are stored in your browser profile and are only ever sent to the provider you pick.';
+        keyHint.textContent = t('Keys are stored in your browser profile and are only ever sent to the provider you pick.');
       }
 
       modal.querySelector('#base-url-hint').textContent = provider.defaultBaseUrl
-        ? `Leave blank for ${provider.defaultBaseUrl}`
-        : 'Point this at any endpoint that serves /chat/completions.';
+        ? t('Leave blank for {url}', { url: provider.defaultBaseUrl })
+        : t('Point this at any endpoint that serves /chat/completions.');
     };
 
     renderProvider(draft.provider);
-    instructionsInput.value = draft.systemInstructions;
+    const contextModeSelect = modal.querySelector('#context-mode');
+    const contextCountInput = modal.querySelector('#context-count');
+    const showCount = () => {
+      modal.querySelector('#context-count-group').style.display = contextModeSelect.value === 'count' ? '' : 'none';
+    };
+    contextModeSelect.value = this.settings.contextMode;
+    contextCountInput.value = this.settings.contextCount;
+    contextModeSelect.addEventListener('change', showCount);
+    showCount();
+
+    const languageSelect = modal.querySelector('#ai-language');
+    languageSelect.value = I18n.getLanguage();
+    // The stock instructions follow the interface language; custom ones are left alone.
+    const stock = AISettings.DEFAULT_SYSTEM_INSTRUCTIONS;
+    instructionsInput.value = draft.systemInstructions === stock ? t(stock) : draft.systemInstructions;
 
     providerSelect.addEventListener('change', () => {
       const next = providerSelect.value;
@@ -1221,11 +1126,11 @@ Your response:`;
       const config = draftConfig();
 
       if (!config.baseUrl) {
-        this.showNotification('Enter a base URL first', 'warning');
+        this.showNotification(t('Enter a base URL first'), 'warning');
         return;
       }
 
-      this.showNotification('Loading models...', 'info');
+      this.showNotification(t('Loading models...'), 'info');
 
       const reply = await chrome.runtime.sendMessage({
         action: 'listModels',
@@ -1233,18 +1138,19 @@ Your response:`;
       });
 
       if (!reply || !reply.ok) {
-        this.showNotification(`Could not load models: ${(reply && reply.error) || 'no response'}`, 'error');
+        this.showNotification(t('Could not load models: {error}', { error: (reply && reply.error) || t('no response') }), 'error');
         return;
       }
 
       const models = (reply.models || []).sort();
       if (models.length === 0) {
-        this.showNotification('The provider listed no models', 'warning');
+        this.showNotification(t('The provider listed no models'), 'warning');
         return;
       }
 
-      modelOptions.innerHTML = models.map((model) => `<option value="${model}"></option>`).join('');
-      this.showNotification(`Loaded ${models.length} models - click the model box to pick one`, 'success');
+      // Model ids come from the endpoint: build nodes instead of HTML.
+      modelOptions.replaceChildren(...models.map((model) => new Option('', model)));
+      this.showNotification(t('Loaded {n} models - click the model box to pick one', { n: models.length }), 'success');
     });
 
     modal.querySelector('#test-api').addEventListener('click', async () => {
@@ -1258,19 +1164,19 @@ Your response:`;
       }
 
       if (!config.baseUrl) {
-        this.showNotification('Enter a base URL first', 'warning');
+        this.showNotification(t('Enter a base URL first'), 'warning');
         return;
       }
 
       if (!(await this.hasHostPermission(config))) {
         this.showNotification(
-          `Chrome is blocking ${this.hostLabel(config.baseUrl)}. Open the extension popup to grant access.`,
+          t('Chrome is blocking {host}. Open the extension popup to grant access.', { host: this.hostLabel(config.baseUrl) }),
           'error'
         );
         return;
       }
 
-      this.showNotification(`Testing ${provider.label}...`, 'info');
+      this.showNotification(t('Testing {provider}...', { provider: t(provider.label) }), 'info');
 
       const reply = await chrome.runtime.sendMessage({
         action: 'generateResponse',
@@ -1286,9 +1192,9 @@ Your response:`;
       });
 
       if (reply && reply.ok) {
-        this.showNotification(`${provider.label} responded - connection works`, 'success');
+        this.showNotification(t('{provider} responded - connection works', { provider: t(provider.label) }), 'success');
       } else {
-        this.showNotification((reply && reply.error) || 'Test failed: no response', 'error');
+        this.showNotification((reply && reply.error) || t('Test failed: no response'), 'error');
       }
     });
 
@@ -1301,19 +1207,30 @@ Your response:`;
         return;
       }
 
-      draft.systemInstructions = instructionsInput.value.trim() || AISettings.DEFAULT_SYSTEM_INSTRUCTIONS;
+      const stockText = instructionsInput.value.trim();
+      draft.systemInstructions = !stockText || stockText === t(stock) ? stock : stockText;
+      const languageChanged = languageSelect.value !== I18n.getLanguage();
+      draft.language = languageSelect.value;
+      draft.contextMode = contextModeSelect.value;
+      draft.contextCount = AISettings.contextCount(contextCountInput.value);
+      I18n.setLanguage(draft.language);
 
       this.settings = draft;
       await AISettings.save(draft);
 
+      if (languageChanged) {
+        document.getElementById('whatsapp-ai-fab')?.remove();
+        this.setupUI();
+      }
+
       const config = this.activeConfig;
       if (!(await this.hasHostPermission(config))) {
         this.showNotification(
-          `Saved. Open the extension popup to let Chrome reach ${this.hostLabel(config.baseUrl)}.`,
+          t('Saved. Open the extension popup to let Chrome reach {host}.', { host: this.hostLabel(config.baseUrl) }),
           'warning'
         );
       } else {
-        this.showNotification('Settings saved successfully!', 'success');
+        this.showNotification(t('Settings saved successfully!'), 'success');
       }
 
       document.body.removeChild(modal);
