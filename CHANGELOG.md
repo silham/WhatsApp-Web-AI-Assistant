@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Interface language setting: English or Polish (defaults to the browser language).
+
+### Changed
+
+- One WhatsApp-green palette for buttons and links.
+
+### Fixed
+
+- Missing padding in the instructions dialog on WhatsApp Web.
+
 ### Security
 
 - AI replies and model names are inserted as text, never parsed as HTML.

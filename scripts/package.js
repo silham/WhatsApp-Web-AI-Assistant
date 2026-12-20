@@ -25,6 +25,7 @@ const INCLUDED = [
   'popup.html',
   'popup.js',
   'help.html',
+  'help.pl.html',
   'styles.css',
   'lib',
   'LICENSE',

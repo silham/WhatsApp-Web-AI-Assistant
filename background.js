@@ -6,11 +6,19 @@
 // CORS headers; the same fetch from the worker is covered by the manifest's
 // host permissions and works for every provider.
 
-importScripts('lib/providers.js');
+importScripts('lib/i18n.js', 'lib/providers.js');
+
+const { t } = I18n;
+
+// The worker has no settings object of its own: follow the stored language.
+chrome.storage?.sync.get('uiLanguage').then((stored) => I18n.setLanguage(stored.uiLanguage || I18n.detect()));
+chrome.storage?.onChanged.addListener((changes) => {
+  if (changes.uiLanguage) I18n.setLanguage(changes.uiLanguage.newValue);
+});
 
 /* global LLMProviders */
 
-const CONTENT_SCRIPT_FILES = ['lib/timestamps.js', 'lib/providers.js', 'lib/settings.js', 'content.js'];
+const CONTENT_SCRIPT_FILES = ['lib/timestamps.js', 'lib/i18n.js', 'lib/providers.js', 'lib/settings.js', 'content.js'];
 
 chrome.runtime.onInstalled.addListener(() => {
   console.log('WhatsApp AI Assistant installed');
@@ -51,7 +59,7 @@ async function generate(options) {
     return { ok: true, text: LLMProviders.extractText(providerId, data) };
   } catch (error) {
     console.error('Generation failed:', error);
-    return { ok: false, error: error.message || 'Request failed' };
+    return { ok: false, error: error.message || t('Request failed') };
   }
 }
 
@@ -60,12 +68,12 @@ async function listModels(options) {
   try {
     const providerId = options.provider;
     const request = LLMProviders.buildListModelsRequest(providerId, options);
-    if (!request) return { ok: false, error: 'This provider cannot list its models' };
+    if (!request) return { ok: false, error: t('This provider cannot list its models') };
 
     const data = await send(request, providerId);
     return { ok: true, models: LLMProviders.get(providerId).parseModels(data) };
   } catch (error) {
-    return { ok: false, error: error.message || 'Could not list models' };
+    return { ok: false, error: error.message || t('Could not list models') };
   }
 }
 
@@ -73,7 +81,7 @@ function hostOf(url) {
   try {
     return new URL(url).host;
   } catch (error) {
-    return 'the provider';
+    return t('the provider');
   }
 }
 
@@ -88,7 +96,7 @@ async function send(request, providerId) {
     });
   } catch (error) {
     // A DNS failure, an offline machine, or a host the manifest cannot reach.
-    throw new Error(`Could not reach ${hostOf(request.url)}. Check your connection and the base URL in settings.`);
+    throw new Error(t('Could not reach {host}. Check your connection and the base URL in settings.', { host: hostOf(request.url) }));
   }
 
   const data = await response.json().catch(() => null);
@@ -97,7 +105,7 @@ async function send(request, providerId) {
     throw new Error(LLMProviders.describeError(providerId, response.status, data));
   }
 
-  if (!data) throw new Error('The provider returned a response that was not JSON');
+  if (!data) throw new Error(t('The provider returned a response that was not JSON'));
 
   return data;
 }
