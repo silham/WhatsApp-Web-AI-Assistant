@@ -73,7 +73,9 @@ document.addEventListener('DOMContentLoaded', function() {
     const provider = LLMProviders.get(config.provider);
 
     const providerLine = document.getElementById('providerLine');
-    providerLine.innerHTML = `Using <strong>${provider.label}</strong> &middot; ${config.model || 'default model'}`;
+    const name = document.createElement('strong');
+    name.textContent = provider.label;
+    providerLine.replaceChildren('Using ', name, ` · ${config.model || 'default model'}`);
 
     if (!config.baseUrl) return;
 
@@ -81,7 +83,7 @@ document.addEventListener('DOMContentLoaded', function() {
     try {
       origin = `${new URL(config.baseUrl).origin}/*`;
     } catch (error) {
-      providerLine.innerHTML += '<br>Base URL is not a valid URL - fix it in settings.';
+      providerLine.append(document.createElement('br'), 'Base URL is not a valid URL - fix it in settings.');
       return;
     }
 
