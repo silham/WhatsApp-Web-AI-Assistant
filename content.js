@@ -24,8 +24,7 @@ class WhatsAppAI {
     // per-provider layout so the old key is only read once.
     if (this.settings.migrated) await AISettings.save(this.settings);
 
-    // Initialize chat tracking
-    this.initializeChatTracking();
+    await this.removeStoredCaches();
     
     // Wait for WhatsApp to load
     this.waitForWhatsApp();
@@ -40,91 +39,32 @@ class WhatsAppAI {
     return this.settings.systemInstructions;
   }
 
-  initializeChatTracking() {
-    // Get current chat identifier
-    this.chatId = this.getCurrentChatId();
-    
-    // Load cached messages for this chat
-    this.loadCachedMessages();
-    
-    // Set up scroll monitoring
-    this.setupScrollMonitoring();
-  }
-
+  /** Name of the open conversation, or null when none is open. */
   getCurrentChatId() {
-    // Try to get a unique identifier for the current chat
-    const chatTitle = document.querySelector('[data-testid="conversation-info-header-chat-title"]') ||
-                     document.querySelector('header span[title]') ||
-                     document.querySelector('header span[dir="auto"]');
-    
-    if (chatTitle) {
-      return chatTitle.textContent?.trim() || 'unknown-chat';
+    const title = document.querySelector('[data-testid="conversation-info-header-chat-title"]') ||
+                  document.querySelector('#main header span[dir="auto"]');
+    return title?.textContent?.trim() || null;
+  }
+
+  /** The cache belongs to one conversation: drop it as soon as another is open. */
+  syncChat() {
+    const chatId = this.getCurrentChatId();
+    if (chatId !== this.chatId) {
+      this.messageCache.clear();
+      this.chatId = chatId;
+      this.updateCacheIndicator();
     }
-    
-    // Fallback: use URL or timestamp
-    return window.location.href.split('/').pop() || 'chat-' + Date.now();
+    return chatId;
   }
 
-  async loadCachedMessages() {
-    try {
-      const cacheKey = `whatsapp_messages_${this.chatId}`;
-      const result = await chrome.storage.local.get([cacheKey]);
-      
-      if (result[cacheKey]) {
-        const cachedData = JSON.parse(result[cacheKey]);
-        this.messageCache = new Map(cachedData);
-        console.log(`Loaded ${this.messageCache.size} cached messages for chat: ${this.chatId}`);
-        
-        // Update the UI indicator after loading
-        setTimeout(() => {
-          this.updateCacheIndicator();
-        }, 1000);
-      }
-    } catch (error) {
-      console.error('Error loading cached messages:', error);
-    }
-  }
-
-  async saveCachedMessages() {
-    try {
-      const cacheKey = `whatsapp_messages_${this.chatId}`;
-      const dataToStore = Array.from(this.messageCache.entries());
-      
-      await chrome.storage.local.set({
-        [cacheKey]: JSON.stringify(dataToStore)
-      });
-      
-      console.log(`Saved ${this.messageCache.size} messages to cache`);
-    } catch (error) {
-      console.error('Error saving cached messages:', error);
-    }
-  }
-
-  setupScrollMonitoring() {
-    const chatContainer = this.getChatContainer();
-    if (!chatContainer) return;
-
-    // Monitor scroll events to refresh message cache
-    chatContainer.addEventListener('scroll', this.debounce(() => {
-      this.refreshMessageCache();
-    }, 500));
-
-    // Initial message scan
-    setTimeout(() => {
-      this.refreshMessageCache();
-    }, 2000);
-  }
-
-  debounce(func, wait) {
-    let timeout;
-    return function executedFunction(...args) {
-      const later = () => {
-        clearTimeout(timeout);
-        func(...args);
-      };
-      clearTimeout(timeout);
-      timeout = setTimeout(later, wait);
-    };
+  /**
+   * Versions up to 1.3.0 persisted message caches that could mix several
+   * conversations (and were never encrypted). Remove them.
+   */
+  async removeStoredCaches() {
+    const stored = await chrome.storage.local.get(null);
+    const keys = Object.keys(stored).filter((key) => key.startsWith('whatsapp_messages_'));
+    if (keys.length) await chrome.storage.local.remove(keys);
   }
 
   waitForWhatsApp() {
@@ -249,31 +189,79 @@ class WhatsAppAI {
     );
   }
 
-  async extractMessages(forExport = false) {
-    // First, refresh cache with currently visible messages
+  /** Everything collected from the open chat, oldest first. Used by export. */
+  async extractMessages() {
     this.refreshMessageCache();
-    
-    // Convert cached messages to array and sort by timestamp
-    const allCachedMessages = Array.from(this.messageCache.values());
-    
-    if (allCachedMessages.length === 0) {
-      console.log('No cached messages found, scanning current view...');
-      const currentMessages = this.scanVisibleMessages();
-      return currentMessages;
+    return this.sortMessagesChronologically(Array.from(this.messageCache.values()));
+  }
+
+  /**
+   * The part of the open chat to send to the model, scrolling up until it is
+   * loaded: the last N messages, or everything from yesterday and today.
+   */
+  async collectContext() {
+    // Always read afresh: nothing collected earlier may reach the provider.
+    this.messageCache.clear();
+
+    const { contextMode, contextCount } = this.settings;
+    const since = new Date();
+    since.setHours(0, 0, 0, 0);
+    since.setDate(since.getDate() - 1);
+
+    const recent = () => {
+      const all = this.sortMessagesChronologically(Array.from(this.messageCache.values()));
+      const order = WhatsAppTimestamps.detectDateOrder(all);
+      return all.filter((m) => this.parseTimestamp(m.timestamp, order) >= since.getTime());
+    };
+
+    const byDays = contextMode === 'days';
+    await this.scrollBack(() => (byDays
+      ? recent().length < this.messageCache.size // reached an older message
+      : this.messageCache.size >= contextCount));
+
+    return byDays
+      ? recent()
+      : this.sortMessagesChronologically(Array.from(this.messageCache.values())).slice(-contextCount);
+  }
+
+  /** The element that actually scrolls: the nearest scrollable parent of a message. */
+  getScroller() {
+    let node = document.querySelector('#main [data-pre-plain-text]')?.parentElement;
+    while (node && !(node.scrollHeight > node.clientHeight &&
+        /auto|scroll/.test(getComputedStyle(node).overflowY))) {
+      node = node.parentElement;
     }
-    
-    // Sort messages chronologically (oldest first)
-    const sortedMessages = this.sortMessagesChronologically(allCachedMessages);
-    
-    // For export, return ALL messages. For AI processing, return recent 50
-    if (forExport) {
-      console.log(`Exporting all ${sortedMessages.length} cached messages`);
-      return sortedMessages;
-    } else {
-      const recentMessages = sortedMessages.slice(-50);
-      console.log(`Using ${recentMessages.length} messages from cache for AI (total cached: ${allCachedMessages.length})`);
-      return recentMessages;
+    return node || null;
+  }
+
+  /** Scrolls up, collecting messages, until isEnough() or the chat has no more. */
+  async scrollBack(isEnough) {
+    const chatId = this.syncChat();
+    if (!chatId) return;
+
+    const scroller = this.getScroller();
+    if (scroller) {
+      scroller.scrollTop = scroller.scrollHeight;
+      await this.sleep(300);
     }
+    this.refreshMessageCache();
+
+    // ponytail: at most 300 screens, and three tries at the top for a slow phone sync
+    let idle = 0;
+    for (let step = 0; scroller && step < 300 && idle < 3 && !isEnough(); step++) {
+      const before = this.messageCache.size;
+      scroller.scrollTop = Math.max(0, scroller.scrollTop - scroller.clientHeight);
+      await this.sleep(800);
+
+      if (this.getCurrentChatId() !== chatId) {
+        throw new Error(t('The chat changed while messages were loading'));
+      }
+
+      this.refreshMessageCache();
+      idle = this.messageCache.size === before && scroller.scrollTop === 0 ? idle + 1 : 0;
+    }
+
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
   }
 
   sortMessagesChronologically(messages) {
@@ -289,7 +277,7 @@ class WhatsAppAI {
     const messages = [];
     
     // Find all elements with data-pre-plain-text (this is the most reliable identifier)
-    const messageElements = document.querySelectorAll('[data-pre-plain-text]');
+    const messageElements = document.querySelectorAll('#main [data-pre-plain-text]');
     
     messageElements.forEach((element, index) => {
       try {
@@ -422,6 +410,7 @@ class WhatsAppAI {
   }
 
   refreshMessageCache() {
+    if (!this.syncChat()) return;
     const visibleMessages = this.scanVisibleMessages();
     let newMessagesCount = 0;
 
@@ -439,117 +428,8 @@ class WhatsAppAI {
 
     if (newMessagesCount > 0) {
       console.log(`Added ${newMessagesCount} new messages to cache. Total: ${this.messageCache.size}`);
-      this.saveCachedMessages();
       this.updateCacheIndicator(); // Update the UI indicator
     }
-  }
-
-  async loadAllMessages() {
-    const chatContainer = this.getChatContainer();
-    if (!chatContainer) {
-      console.log('Chat container not found for scrolling');
-      return;
-    }
-
-    let scrollAttempts = 0;
-    const maxScrollAttempts = 50; // Increased max attempts
-    let previousCacheSize = this.messageCache.size;
-    let consecutiveNoChangeAttempts = 0;
-    const maxNoChangeAttempts = 3;
-    
-    console.log('Starting comprehensive message loading...');
-    this.showNotification(t('Loading full conversation history...'), 'info');
-
-    // Start from current position and work our way up
-    const initialScrollTop = chatContainer.scrollTop;
-    let currentScrollPosition = initialScrollTop;
-    
-    while (scrollAttempts < maxScrollAttempts && consecutiveNoChangeAttempts < maxNoChangeAttempts) {
-      scrollAttempts++;
-      
-      // Calculate how much to scroll up (gradually increase step size)
-      const scrollStep = Math.min(chatContainer.clientHeight * 2, 1000 + (scrollAttempts * 100));
-      currentScrollPosition = Math.max(0, currentScrollPosition - scrollStep);
-      
-      // Scroll to the calculated position
-      chatContainer.scrollTop = currentScrollPosition;
-      console.log(`Scroll attempt ${scrollAttempts}: scrolling to position ${currentScrollPosition}`);
-      
-      // Wait for messages to load with longer delay for thorough loading
-      await this.sleep(1200);
-      
-      // Additional scroll to absolute top to ensure we catch everything
-      if (currentScrollPosition === 0) {
-        chatContainer.scrollTop = 0;
-        await this.sleep(800);
-      }
-      
-      // Refresh cache with newly visible messages
-      this.refreshMessageCache();
-      
-      const currentCacheSize = this.messageCache.size;
-      const newMessagesLoaded = currentCacheSize - previousCacheSize;
-      
-      console.log(`Attempt ${scrollAttempts}: ${newMessagesLoaded} new messages, total: ${currentCacheSize}`);
-      
-      if (newMessagesLoaded > 0) {
-        consecutiveNoChangeAttempts = 0; // Reset counter when we find new messages
-        this.showNotification(t('Loading... {n} messages found', { n: currentCacheSize }), 'info');
-      } else {
-        consecutiveNoChangeAttempts++;
-        console.log(`No new messages found. Consecutive no-change attempts: ${consecutiveNoChangeAttempts}`);
-      }
-      
-      previousCacheSize = currentCacheSize;
-      
-      // If we've reached the top and haven't found new messages for a while, we're done
-      if (currentScrollPosition === 0 && consecutiveNoChangeAttempts >= maxNoChangeAttempts) {
-        console.log('Reached top of conversation and no new messages found');
-        break;
-      }
-    }
-
-    // Final thorough scan at the very top
-    chatContainer.scrollTop = 0;
-    await this.sleep(1500);
-    this.refreshMessageCache();
-    
-    // Scroll back to bottom
-    chatContainer.scrollTop = chatContainer.scrollHeight;
-    await this.sleep(500);
-    
-    // Final cache refresh at bottom
-    this.refreshMessageCache();
-    
-    const finalCount = this.messageCache.size;
-    console.log(`Finished comprehensive loading. Total messages cached: ${finalCount}`);
-    this.showNotification(t('Loaded {n} messages from conversation', { n: finalCount }), 'success');
-    
-    // Update the UI to show new cache count
-    this.updateCacheIndicator();
-  }
-
-  getChatContainer() {
-    // Try multiple selectors to find the chat container
-    const selectors = [
-      '[data-testid="conversation-panel"] [data-testid="msg-list"]',
-      '[data-testid="conversation-panel"] .copyable-area',
-      '#main .copyable-area',
-      '[data-testid="conversation-panel"]',
-      '#main',
-      '.two .two-3 .two-1'
-    ];
-
-    for (const selector of selectors) {
-      const container = document.querySelector(selector);
-      if (container) {
-        console.log(`Found chat container with selector: ${selector}`);
-        return container;
-      }
-    }
-
-    console.log('No chat container found');
-    return null;
   }
 
   isIncomingMessage(container) {
@@ -671,7 +551,7 @@ class WhatsAppAI {
   async loadFullHistory() {
     try {
       this.showNotification(t('Loading full conversation history...'), 'info');
-      await this.loadAllMessages();
+      await this.scrollBack(() => false);
       
       const totalMessages = this.messageCache.size;
       this.showNotification(t('Loaded {n} messages. Cache updated with full conversation history.', { n: totalMessages }), 'success');
@@ -684,8 +564,6 @@ class WhatsAppAI {
   async clearMessageCache() {
     try {
       this.messageCache.clear();
-      const cacheKey = `whatsapp_messages_${this.chatId}`;
-      await chrome.storage.local.remove([cacheKey]);
       this.updateCacheIndicator(); // Update UI
       this.showNotification(t('Message cache cleared'), 'success');
     } catch (error) {
@@ -730,10 +608,8 @@ class WhatsAppAI {
         conversation += `[${msg.timestamp}] ${msg.sender}: ${msg.text}\n`;
       });
     } else {
-      conversation += `Recent messages (showing ${Math.min(100, messageCount)} most recent):\n\n`;
-      // For AI, show most recent messages
-      const messagesToShow = messages.slice(-100);
-      messagesToShow.forEach(msg => {
+      conversation += `Recent messages (${messageCount}):\n\n`;
+      messages.forEach(msg => {
         conversation += `[${msg.timestamp}] ${msg.sender}: ${msg.text}\n`;
       });
       
@@ -752,7 +628,7 @@ class WhatsAppAI {
     try {
       this.showNotification(t('Collecting conversation messages...'), 'info');
       
-      const messages = await this.extractMessages(true); // Pass true for full export
+      const messages = await this.extractMessages();
       const formattedConversation = this.formatConversationForAI(messages, true); // Pass true for export format
       
       // Create downloadable file
@@ -857,7 +733,7 @@ class WhatsAppAI {
 
       this.showNotification(t('Analyzing conversation...'), 'info');
 
-      const messages = await this.extractMessages();
+      const messages = await this.collectContext();
 
       if (messages.length === 0) {
         this.showNotification(t('No messages found to analyze'), 'warning');
@@ -1070,6 +946,19 @@ Your response:`;
           </div>
 
           <div class="setting-group">
+            <label for="context-mode">${t('Context sent to the AI:')}</label>
+            <select id="context-mode">
+              <option value="count">${t('Last messages')}</option>
+              <option value="days">${t('Everything from yesterday and today')}</option>
+            </select>
+          </div>
+
+          <div class="setting-group" id="context-count-group">
+            <label for="context-count">${t('Number of messages:')}</label>
+            <input type="number" id="context-count" min="1" max="500">
+          </div>
+
+          <div class="setting-group">
             <label for="system-instructions">${t('System Instructions:')}</label>
             <textarea id="system-instructions" placeholder="${t('Enter custom instructions for the AI...')}" rows="6"></textarea>
             <small>
@@ -1183,6 +1072,16 @@ Your response:`;
     };
 
     renderProvider(draft.provider);
+    const contextModeSelect = modal.querySelector('#context-mode');
+    const contextCountInput = modal.querySelector('#context-count');
+    const showCount = () => {
+      modal.querySelector('#context-count-group').style.display = contextModeSelect.value === 'count' ? '' : 'none';
+    };
+    contextModeSelect.value = this.settings.contextMode;
+    contextCountInput.value = this.settings.contextCount;
+    contextModeSelect.addEventListener('change', showCount);
+    showCount();
+
     const languageSelect = modal.querySelector('#ai-language');
     languageSelect.value = I18n.getLanguage();
     // The stock instructions follow the interface language; custom ones are left alone.
@@ -1312,6 +1211,8 @@ Your response:`;
       draft.systemInstructions = !stockText || stockText === t(stock) ? stock : stockText;
       const languageChanged = languageSelect.value !== I18n.getLanguage();
       draft.language = languageSelect.value;
+      draft.contextMode = contextModeSelect.value;
+      draft.contextCount = AISettings.contextCount(contextCountInput.value);
       I18n.setLanguage(draft.language);
 
       this.settings = draft;
