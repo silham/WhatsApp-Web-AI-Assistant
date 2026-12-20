@@ -173,3 +173,29 @@ test('a worker error surfaces as a message the user can read', async () => {
     /rejected the API key/
   );
 });
+
+test('a cancelled instructions dialog sends nothing to the provider', async () => {
+  const context = createIsolatedWorld();
+
+  for (const file of contentScript.js) {
+    const source = fs.readFileSync(path.join(ROOT, file), 'utf8');
+    vm.runInContext(source, context, { filename: file });
+  }
+
+  await new Promise((resolve) => setImmediate(resolve)); // let init() finish loading settings
+  const assistant = context.whatsappAI;
+  assistant.settings.apiKeys = { gemini: 'AIzaTest' };
+  assistant.showNotification = () => {};
+  assistant.extractMessages = async () => [{ timestamp: '1:00 PM, 1/1/2026', sender: 'Alice', text: 'hi' }];
+  const generations = () => context.chrome.runtime.sent.filter((m) => m.action === 'generateResponse').length;
+
+  assistant.showInstructionsDialog = async () => null;
+  await assistant.generateResponse();
+  assert.equal(generations(), 0);
+
+  // An empty instruction is still a request to generate.
+  assistant.showInstructionsDialog = async () => '';
+  assistant.displayAIResponse = () => {};
+  await assistant.generateResponse();
+  assert.equal(generations(), 1);
+});

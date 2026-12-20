@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Missing padding in the instructions dialog on WhatsApp Web.
+- Cancelling the instructions dialog (button, Escape, backdrop) no longer sends
+  the conversation to the provider.
 
 ### Security
 

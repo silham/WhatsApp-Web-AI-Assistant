@@ -785,8 +785,8 @@ class WhatsAppAI {
           <p>${t('Provide specific instructions for how the AI should respond to this conversation (optional):')}</p>
           <textarea id="message-instructions" placeholder="${t('Example: Be more formal, focus on technical details, be encouraging, etc.')}" rows="4"></textarea>
           <div class="ai-modal-buttons">
-            <button id="skip-instructions" class="ai-button secondary">${t('Skip')}</button>
-            <button id="apply-instructions" class="ai-button primary">${t('Apply Instructions')}</button>
+            <button id="cancel-instructions" class="ai-button secondary">${t('Cancel')}</button>
+            <button id="apply-instructions" class="ai-button primary">${t('Generate')}</button>
           </div>
         </div>
       `;
@@ -797,37 +797,28 @@ class WhatsAppAI {
       const textarea = modal.querySelector('#message-instructions');
       textarea.focus();
 
-      // Handle skip button
-      modal.querySelector('#skip-instructions').addEventListener('click', () => {
+      // null means cancelled: nothing may be sent to the provider.
+      const close = (result) => {
         document.body.removeChild(modal);
-        resolve(''); // Return empty string if skipped
-      });
+        resolve(result);
+      };
 
-      // Handle apply button
-      modal.querySelector('#apply-instructions').addEventListener('click', () => {
-        const instructions = textarea.value.trim();
-        document.body.removeChild(modal);
-        resolve(instructions);
-      });
+      modal.querySelector('#cancel-instructions').addEventListener('click', () => close(null));
+      modal.querySelector('#apply-instructions').addEventListener('click', () => close(textarea.value.trim()));
 
-      // Handle enter key in textarea (Ctrl+Enter to apply)
-      textarea.addEventListener('keydown', (e) => {
+      // On the modal, so Escape also works when a button has the focus.
+      modal.addEventListener('keydown', (e) => {
         if (e.ctrlKey && e.key === 'Enter') {
-          const instructions = textarea.value.trim();
-          document.body.removeChild(modal);
-          resolve(instructions);
+          close(textarea.value.trim());
         } else if (e.key === 'Escape') {
-          document.body.removeChild(modal);
-          resolve('');
+          e.stopPropagation(); // WhatsApp would close the chat too
+          close(null);
         }
       });
 
       // Handle backdrop click
       modal.addEventListener('click', (e) => {
-        if (e.target === modal) {
-          document.body.removeChild(modal);
-          resolve('');
-        }
+        if (e.target === modal) close(null);
       });
     });
   }
@@ -862,6 +853,7 @@ class WhatsAppAI {
     try {
       // Show instructions dialog first
       const messageInstructions = await this.showInstructionsDialog();
+      if (messageInstructions === null) return;
 
       this.showNotification(t('Analyzing conversation...'), 'info');
 
