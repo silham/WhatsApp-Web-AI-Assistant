@@ -11,20 +11,20 @@
 .ai-fab-button {
   width: 56px;
   height: 56px;
-  background: linear-gradient(135deg, #25d366, #128c7e);
+  background: linear-gradient(135deg, #008069, #006e5a);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(37, 211, 102, 0.4);
+  box-shadow: 0 4px 12px rgba(0, 128, 105, 0.4);
   transition: all 0.3s ease;
   position: relative;
 }
 
 .ai-fab-button:hover {
   transform: scale(1.1);
-  box-shadow: 0 6px 20px rgba(37, 211, 102, 0.6);
+  box-shadow: 0 6px 20px rgba(0, 128, 105, 0.6);
 }
 
 .cache-indicator {
@@ -183,7 +183,7 @@
 
 #ai-response-text:focus {
   outline: none;
-  border-color: #25d366;
+  border-color: #008069;
 }
 
 .ai-modal-actions {
@@ -202,33 +202,34 @@
   transition: all 0.2s ease;
 }
 
-#copy-response {
-  background: #6c757d;
-  color: white;
+#copy-response,
+.ai-button.secondary {
+  background: #f0f2f5;
+  color: #111b21;
 }
 
-#copy-response:hover {
-  background: #5a6268;
-  transform: translateY(-1px);
+#copy-response:hover,
+.ai-button.secondary:hover {
+  background: #e2e5e9;
 }
 
 #insert-response {
-  background: #25d366;
+  background: #008069;
   color: white;
 }
 
 #insert-response:hover {
-  background: #128c7e;
+  background: #006e5a;
   transform: translateY(-1px);
 }
 
 #save-settings {
-  background: #007bff;
+  background: #008069;
   color: white;
 }
 
 #save-settings:hover {
-  background: #0056b3;
+  background: #006e5a;
   transform: translateY(-1px);
 }
 
@@ -251,8 +252,8 @@
 
 #instructions-modal textarea:focus {
   outline: none;
-  border-color: #25d366;
-  box-shadow: 0 0 0 3px rgba(37, 211, 102, 0.1);
+  border-color: #008069;
+  box-shadow: 0 0 0 3px rgba(0, 128, 105, 0.1);
 }
 
 #instructions-modal .ai-modal-buttons {
@@ -272,22 +273,12 @@
 }
 
 .ai-button.primary {
-  background: #25d366;
+  background: #008069;
   color: white;
 }
 
 .ai-button.primary:hover {
-  background: #128c7e;
-  transform: translateY(-1px);
-}
-
-.ai-button.secondary {
-  background: #6c757d;
-  color: white;
-}
-
-.ai-button.secondary:hover {
-  background: #5a6268;
+  background: #006e5a;
   transform: translateY(-1px);
 }
 
@@ -333,7 +324,7 @@
 .setting-group select:focus,
 .setting-group textarea:focus {
   outline: none;
-  border-color: #25d366;
+  border-color: #008069;
 }
 
 /* A link-styled button that sits inline in a hint line, e.g. "Load models". */
@@ -341,7 +332,7 @@
   background: none;
   border: none;
   padding: 0;
-  color: #007bff;
+  color: #008069;
   font-size: 12px;
   font-family: inherit;
   cursor: pointer;
@@ -349,7 +340,7 @@
 }
 
 .ai-inline-btn:hover {
-  color: #0056b3;
+  color: #006e5a;
 }
 
 .setting-group textarea {
@@ -366,7 +357,7 @@
 }
 
 .setting-group small a {
-  color: #007bff;
+  color: #008069;
   text-decoration: none;
 }
 
@@ -396,7 +387,7 @@
 
 .preset-btn:hover {
   background: #f8f9fa;
-  border-color: #25d366;
+  border-color: #008069;
   transform: translateY(-1px);
 }
 
@@ -406,7 +397,7 @@ details summary {
 }
 
 details[open] summary {
-  color: #25d366;
+  color: #008069;
 }
 
 /* Notification Styles */
@@ -466,3 +457,11 @@ details[open] summary {
     width: 100%;
   }
 }
+
+/* WhatsApp Web resets margins and paddings and sets its own text colours. */
+.ai-modal-content { color: #111b21; line-height: 1.4; }
+#instructions-modal .ai-modal-content { padding: 24px; }
+#instructions-modal h3 { margin: 0 0 8px; font-size: 18px; font-weight: 600; color: #111b21; }
+#instructions-modal p { margin: 0 0 16px; font-size: 14px; color: #54656f; }
+#instructions-modal textarea { background: #fff; color: #111b21; }
+#save-settings { font-size: 14px; }

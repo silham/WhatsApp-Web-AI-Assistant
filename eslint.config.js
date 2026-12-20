@@ -42,6 +42,7 @@ module.exports = [
         // Attached to the isolated world by the modules in lib/
         WhatsAppTimestamps: 'readonly',
         LLMProviders: 'readonly',
+        I18n: 'readonly',
         AISettings: 'readonly',
         // background.js runs as a service worker
         importScripts: 'readonly'

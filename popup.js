@@ -1,5 +1,6 @@
 // Popup script for WhatsApp AI Assistant
 /* global LLMProviders, AISettings */
+const { t } = I18n;
 document.addEventListener('DOMContentLoaded', function() {
   const openWhatsAppBtn = document.getElementById('openWhatsApp');
   const openSettingsBtn = document.getElementById('openSettings');
@@ -10,9 +11,9 @@ document.addEventListener('DOMContentLoaded', function() {
   chrome.tabs.query({ active: true, currentWindow: true }, function(tabs) {
     const currentTab = tabs[0];
     if (currentTab.url && currentTab.url.includes('web.whatsapp.com')) {
-      openWhatsAppBtn.textContent = 'WhatsApp Web Active';
+      openWhatsAppBtn.textContent = t('WhatsApp Web Active');
       openWhatsAppBtn.style.background = '#28a745';
-      showStatus('Extension is active on WhatsApp Web', 'success');
+      showStatus(t('Extension is active on WhatsApp Web'), 'success');
     }
   });
 
@@ -23,11 +24,11 @@ document.addEventListener('DOMContentLoaded', function() {
       if (currentTab.url && currentTab.url.includes('web.whatsapp.com')) {
         // Already on WhatsApp Web, just refresh the content script
         chrome.tabs.reload(currentTab.id);
-        showStatus('Refreshing WhatsApp Web...', 'success');
+        showStatus(t('Refreshing WhatsApp Web...'), 'success');
       } else {
         // Open WhatsApp Web
         chrome.tabs.create({ url: 'https://web.whatsapp.com' });
-        showStatus('Opening WhatsApp Web...', 'success');
+        showStatus(t('Opening WhatsApp Web...'), 'success');
       }
     });
   });
@@ -41,20 +42,20 @@ document.addEventListener('DOMContentLoaded', function() {
         // Send message to content script to open settings
         chrome.tabs.sendMessage(currentTab.id, { action: 'openSettings' }, function(response) {
           if (chrome.runtime.lastError) {
-            showStatus('Please refresh WhatsApp Web first', 'error');
+            showStatus(t('Please refresh WhatsApp Web first'), 'error');
           } else {
-            showStatus('Opening settings...', 'success');
+            showStatus(t('Opening settings...'), 'success');
             window.close();
           }
         });
       } else {
-        showStatus('Please open WhatsApp Web first', 'warning');
+        showStatus(t('Please open WhatsApp Web first'), 'warning');
       }
     });
   });
 
   viewHelpBtn.addEventListener('click', function() {
-    chrome.tabs.create({ url: chrome.runtime.getURL('help.html') });
+    chrome.tabs.create({ url: chrome.runtime.getURL(I18n.getLanguage() === 'pl' ? 'help.pl.html' : 'help.html') });
   });
 
   showConfiguredProvider();
@@ -69,11 +70,18 @@ document.addEventListener('DOMContentLoaded', function() {
    */
   async function showConfiguredProvider() {
     const settings = await AISettings.load();
+    // The static markup is English; swap in the selected language.
+    document.documentElement.lang = I18n.getLanguage();
+    for (const node of document.querySelectorAll('h1, .subtitle, li, button')) {
+      node.textContent = t(node.textContent.trim());
+    }
     const config = AISettings.activeConfig(settings);
     const provider = LLMProviders.get(config.provider);
 
     const providerLine = document.getElementById('providerLine');
-    providerLine.innerHTML = `Using <strong>${provider.label}</strong> &middot; ${config.model || 'default model'}`;
+    const name = document.createElement('strong');
+    name.textContent = t(provider.label);
+    providerLine.replaceChildren(`${t('Provider')}: `, name, ` · ${config.model || t('default model')}`);
 
     if (!config.baseUrl) return;
 
@@ -81,7 +89,7 @@ document.addEventListener('DOMContentLoaded', function() {
     try {
       origin = `${new URL(config.baseUrl).origin}/*`;
     } catch (error) {
-      providerLine.innerHTML += '<br>Base URL is not a valid URL - fix it in settings.';
+      providerLine.append(document.createElement('br'), t('Base URL is not a valid URL - fix it in settings.'));
       return;
     }
 
@@ -89,16 +97,16 @@ document.addEventListener('DOMContentLoaded', function() {
 
     const notice = document.getElementById('permissionNotice');
     document.getElementById('permissionText').textContent =
-      `Chrome needs your permission before the extension can reach ${new URL(config.baseUrl).host}.`;
+      t('Chrome needs your permission before the extension can reach {host}.', { host: new URL(config.baseUrl).host });
     notice.style.display = 'block';
 
     document.getElementById('grantPermission').addEventListener('click', async () => {
       const granted = await chrome.permissions.request({ origins: [origin] });
       if (granted) {
         notice.style.display = 'none';
-        showStatus('Access granted', 'success');
+        showStatus(t('Access granted'), 'success');
       } else {
-        showStatus('Access denied - the provider cannot be reached', 'error');
+        showStatus(t('Access denied - the provider cannot be reached'), 'error');
       }
     });
   }

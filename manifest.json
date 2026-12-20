@@ -26,7 +26,7 @@
   "content_scripts": [
     {
       "matches": ["https://web.whatsapp.com/*"],
-      "js": ["lib/timestamps.js", "lib/providers.js", "lib/settings.js", "content.js"],
+      "js": ["lib/timestamps.js", "lib/i18n.js", "lib/providers.js", "lib/settings.js", "content.js"],
       "css": ["styles.css"],
       "run_at": "document_end"
     }
