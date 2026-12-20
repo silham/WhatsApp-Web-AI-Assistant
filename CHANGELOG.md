@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Cancelling the instructions dialog (button, Escape, backdrop) no longer sends
+  the conversation to the provider.
+
 ## [1.3.0] - 2026-09-01
 
 ### Added
