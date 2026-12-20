@@ -1004,19 +1004,17 @@ Your response:`;
     if (messageInput) {
       messageInput.focus();
       
-      // Use different methods depending on the input type
+      // The reply is untrusted text (a chat message can steer the model into
+      // returning markup), so it is inserted as text, never parsed as HTML.
+      // insertText also goes through the editor's own input handling.
       if (messageInput.contentEditable === 'true') {
-        messageInput.innerHTML = response;
-        
-        // Trigger input event
-        const event = new Event('input', { bubbles: true });
-        messageInput.dispatchEvent(event);
+        if (!document.execCommand('insertText', false, response)) {
+          messageInput.textContent = response;
+          messageInput.dispatchEvent(new Event('input', { bubbles: true }));
+        }
       } else {
         messageInput.value = response;
-        
-        // Trigger change event
-        const event = new Event('change', { bubbles: true });
-        messageInput.dispatchEvent(event);
+        messageInput.dispatchEvent(new Event('change', { bubbles: true }));
       }
       
       this.showNotification('Response inserted into chat input', 'success');
@@ -1243,7 +1241,8 @@ Your response:`;
         return;
       }
 
-      modelOptions.innerHTML = models.map((model) => `<option value="${model}"></option>`).join('');
+      // Model ids come from the endpoint: build nodes instead of HTML.
+      modelOptions.replaceChildren(...models.map((model) => new Option('', model)));
       this.showNotification(`Loaded ${models.length} models - click the model box to pick one`, 'success');
     });
 
